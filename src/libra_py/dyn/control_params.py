@@ -386,7 +386,34 @@ class DynControlParams:
     #:  7 DISH, rev2023
     #:  8 diabatic IDA, experimental
     #:  9 simple decoherence, experimental
+    #: 10 ODC, overlap decoherence correction of Granucci, Persico, Zoccante
+    #:    (J. Chem. Phys. 133, 134111, 2010); see `odc_*` parameters below
     decoherence_algo: int = -1
+
+    #: ODC Gaussian width parameter sigma (a.u.), Eq. 5 of the ODC paper.
+    #: Packet exponent is a = M^(1/2) / (4 sigma^2), i.e. the position spread is
+    #: sigma / M^(1/4). Small sigma -> position-driven decoherence, large sigma ->
+    #: momentum-driven. The paper finds sigma ~ 0.5-2.5 a.u. adequate for its 1D
+    #: models and uses 0.05 a.u. for its 2D conical-intersection model.
+    #: Only used with `decoherence_algo == 10`
+    odc_sigma: float = 1.0
+
+    #: ODC overlap threshold S_min: a packet whose weighted overlap with the
+    #: running packet falls below this value is removed and its population is
+    #: given to the running state. The paper uses 0.005 and 1e-9.
+    #: Only used with `decoherence_algo == 10`
+    odc_smin: float = 0.005
+
+    #: ODC cadence n_D: packets are created, moved and tested every n_D nuclear
+    #: steps. Larger n_D means fewer packets (each check creates at most one per
+    #: state) and less cost; n_D * dt should stay short compared with the time
+    #: it takes packets to separate. The paper uses 1, 20 and 100 with its own
+    #: (much smaller) time steps. Only used with `decoherence_algo == 10`
+    odc_nd: int = 10
+
+    #: Maximum number of ODC packets per electronic state per trajectory.
+    #: Only used with `decoherence_algo == 10`
+    odc_max_packets: int = 64
 
     #: SDM norm tolerance
     #: Corresponds to the `tol` parameter in the sdm function. It controls 

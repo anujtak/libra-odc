@@ -157,6 +157,7 @@ class TensorStorage:
     qtsh_vars_status: int = 0
     kcrpmd_vars_status: int = 0
     simple_decoherence_vars_status: int = 0
+    odc_vars_status: int = 0
 
     # nHamiltonian memory-status flags. The C++ convention is:
     # 0 - not allocated, 1 - allocated internally, 2 - allocated externally.
@@ -433,6 +434,19 @@ class TensorStorage:
 
     # Decoherence rates averaged over trajectories.
     ave_decoherence_rates: Optional[Any] = None
+
+    # -------------------------------------------------
+    # ODC (overlap decoherence correction)
+    # -------------------------------------------------
+
+    # Frozen-Gaussian centres, weights, and bookkeeping; see allocate_odc().
+    odc_q: Optional[Any] = None
+    odc_p: Optional[Any] = None
+    odc_w: Optional[Any] = None
+    odc_birth: Optional[Any] = None
+    odc_pop_prev: Optional[Any] = None
+    odc_clock: Optional[Any] = None
+    odc_overflow: Optional[Any] = None
 
     # -------------------------------------------------
 
@@ -879,6 +893,38 @@ class TensorStorage:
         self.f_aux_var = self._zeros(self._shape(ns))
 
         self.kcrpmd_vars_status = 1
+
+    def allocate_odc(self, npackets=64):
+        """
+        Allocate overlap-decoherence-correction (ODC) ancillary wavepackets.
+
+        Granucci, Persico, Zoccante, J. Chem. Phys. 133, 134111 (2010).
+        Each TBF slot (one independent FSSH path) owns up to ``npackets``
+        frozen Gaussian wavepackets per electronic state. All arrays keep the
+        ``(ntraj, ntbf_capacity, ...)`` prefix, so ``expand()`` and
+        ``compact()`` carry them automatically. Physics lives in
+        ``dyn.decoherence.odc``; this method only allocates.
+
+        odc_q, odc_p  (ntraj, ntbf, nstates, npackets, ndof) packet centres
+        odc_w         (ntraj, ntbf, nstates, npackets)       frozen weights
+        odc_birth     (ntraj, ntbf, nstates, npackets) int   creation step
+
+        A slot is empty when its weight is zero, so the zero-filled slots that
+        ``expand()`` adds are empty without further work.
+        odc_pop_prev  (ntraj, ntbf, nstates)                 p_K at last check
+        odc_clock     (ntraj, ntbf)                          time since check
+        odc_overflow  (ntraj, ntbf) int                      merges on full axis
+        """
+
+        ns, nd, npk = self.nstates, self.ndof, int(npackets)
+        self.odc_q = self._zeros(self._shape(ns, npk, nd))
+        self.odc_p = self._zeros(self._shape(ns, npk, nd))
+        self.odc_w = self._zeros(self._shape(ns, npk))
+        self.odc_birth = self._zeros(self._shape(ns, npk), dtype=int)
+        self.odc_pop_prev = self._zeros(self._shape(ns))
+        self.odc_clock = self._zeros(self._shape())
+        self.odc_overflow = self._zeros(self._shape(), dtype=int)
+        self.odc_vars_status = 1
 
     def allocate_simple_decoherence(self):
         """

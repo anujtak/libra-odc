@@ -14,6 +14,9 @@ from .decoherence import (
     edc_rates,
     gu_franco,
     instantaneous_decoherence,
+    odc_hop_reset,
+    odc_initialize,
+    odc_step,
     schwartz_1,
     schwartz_1_interaction_width,
     schwartz_2,
@@ -207,7 +210,7 @@ class DynamicsEngine:
         decoherence_rates = None
         decoherence_algo = int(_param(self.params, "decoherence_algo", -1))
         needs_decoherence = self.method == "tsh" or (
-            self._uses_tdse and decoherence_algo in (0, 3, 4, 5, 6, 7, 9)
+            self._uses_tdse and decoherence_algo in (0, 3, 4, 5, 6, 7, 9, 10)
         )
         if needs_decoherence:
             # compute_dynamics updates rates after coherent electronic
@@ -559,6 +562,18 @@ class DynamicsEngine:
             self.storage.allocate_mqcxf()
         if algo == 9 and self.storage.coherence_factors is None:
             self.storage.allocate_simple_decoherence()
+        if algo == 10 and self.storage.odc_w is None:
+            self.storage.allocate_odc(int(_param(self.params, "odc_max_packets", 64)))
+            idx = self.traj.tbf_ids
+            pop_prev = np.array(self.storage.odc_pop_prev[self.traj.id, idx], copy=True)
+            w = np.array(self.storage.odc_w[self.traj.id, idx], copy=True)
+            birth = np.array(self.storage.odc_birth[self.traj.id, idx], copy=True)
+            clock = np.array(self.storage.odc_clock[self.traj.id, idx], copy=True)
+            odc_initialize(self.storage.ampl_adi[self.traj.id, idx], pop_prev, w, birth, clock)
+            self.storage.odc_pop_prev[self.traj.id, idx] = pop_prev
+            self.storage.odc_w[self.traj.id, idx] = w
+            self.storage.odc_birth[self.traj.id, idx] = birth
+            self.storage.odc_clock[self.traj.id, idx] = clock
 
     def _state_forces_for_decoherence(self):
         """Return adiabatic state forces as ``(trajectory,state,dof)``."""
@@ -636,6 +651,8 @@ class DynamicsEngine:
                          int(_param(self.params,"dish_decoherence_event_option",1)),
                          int(_param(self.params,"collapse_option",0)),self.rng)
             self.storage.coherence_time[self.traj.id,idx] = clocks
+        elif algo == 10:
+            self._apply_odc(c, dt)
         elif algo not in (1, 2, 8):
             raise NotImplementedError(
                 f"decoherence_algo={algo} needs auxiliary nuclear propagation not yet available in DynamicsEngine")
@@ -650,6 +667,9 @@ class DynamicsEngine:
         belong in this hook when their auxiliary propagation is available.
         """
         algo=int(_param(self.params,"decoherence_algo",-1))
+        if algo == 10:
+            self._odc_after_hops(initial, accepted)
+            return
         if algo not in (1,2,5,6,8): return
         if algo == 2:
             raise NotImplementedError("AFSSH post-hop moments/collapse are not yet implemented")
@@ -664,6 +684,57 @@ class DynamicsEngine:
             int(_param(self.params,"collapse_option",0)))
         self.storage.ampl_adi[self.traj.id,idx] = c
         self._synchronize_representations()
+
+    def _odc_fields(self):
+        idx = self.traj.tbf_ids
+        names = ("odc_q", "odc_p", "odc_w", "odc_birth", "odc_pop_prev", "odc_clock", "odc_overflow")
+        return {n: np.array(getattr(self.storage, n)[self.traj.id, idx], copy=True) for n in names}
+
+    def _store_odc_fields(self, fields):
+        idx = self.traj.tbf_ids
+        for name, value in fields.items():
+            getattr(self.storage, name)[self.traj.id, idx] = value
+
+    def _apply_odc(self, c, dt):
+        """ODC pre-hop phase: move packets, create/remove them, cull by overlap.
+
+        ``c`` is the adiabatic amplitude copy owned by
+        ``_apply_pre_hop_decoherence``; it is modified in place and written back
+        by the caller. Energies and the running point are taken at the current
+        (post-drift) geometry, where the Hamiltonian was just evaluated.
+        """
+        idx = self.traj.tbf_ids
+        f = self._odc_fields()
+        energies = np.diagonal(np.asarray(self.storage.ham_adi[self.traj.id, idx]).real,
+                               axis1=-2, axis2=-1)
+        moved = odc_step(
+            c, np.asarray(self.storage.act_states[self.traj.id, idx], dtype=int),
+            np.asarray(self.storage.q[self.traj.id, idx], dtype=float),
+            np.asarray(self.storage.p[self.traj.id, idx], dtype=float),
+            np.asarray(self.storage.iM[self.traj.id, idx], dtype=float),
+            energies, f["odc_q"], f["odc_p"], f["odc_w"], f["odc_birth"],
+            f["odc_pop_prev"], f["odc_clock"], dt,
+            float(_param(self.params, "odc_sigma", 1.0)),
+            float(_param(self.params, "odc_smin", 0.005)),
+            int(_param(self.params, "odc_nd", 10)),
+            counter=int(self.storage.timestep), overflow=f["odc_overflow"],
+        )
+        self._store_odc_fields(f)
+        self._odc_moved = moved
+        return moved
+
+    def _odc_after_hops(self, initial, accepted):
+        """ODC post-hop phase: reset packets of trajectories that hopped."""
+        idx = self.traj.tbf_ids
+        f = self._odc_fields()
+        odc_hop_reset(
+            np.asarray(self.storage.ampl_adi[self.traj.id, idx]), initial, accepted,
+            np.asarray(self.storage.q[self.traj.id, idx], dtype=float),
+            np.asarray(self.storage.p[self.traj.id, idx], dtype=float),
+            f["odc_q"], f["odc_p"], f["odc_w"], f["odc_birth"], f["odc_pop_prev"],
+            counter=int(self.storage.timestep),
+        )
+        self._store_odc_fields(f)
 
     def _save_electronic_history(self):
         if self.storage.dm_adi_prev is None:
@@ -998,15 +1069,20 @@ class DynamicsEngine:
         algo = int(_param(self.params, "decoherence_algo", -1))
         times = int(_param(self.params, "decoherence_times_type", -1))
         tsh = int(_param(self.params, "tsh_method", -1))
-        if algo not in range(-1, 10):
-            raise ValueError("decoherence_algo must be one of -1 through 9")
+        if algo not in range(-1, 11):
+            raise ValueError("decoherence_algo must be one of -1 through 10")
         if times not in range(-1, 6):
             raise ValueError("decoherence_times_type must be one of -1 through 5")
         if tsh == 5 and algo != -1:
             raise ValueError("legacy DISH (tsh_method=5) requires decoherence_algo=-1")
-        if algo in (1, 2, 8) and self.method != "tsh":
+        if algo in (1, 2, 8, 10) and self.method != "tsh":
             raise ValueError(f"decoherence_algo={algo} requires a TSH hop outcome")
-        if algo in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9) and self.rep != "adiabatic":
+        if algo == 10:
+            if float(_param(self.params, "odc_sigma", 1.0)) <= 0.0:
+                raise ValueError("odc_sigma must be positive")
+            if int(_param(self.params, "odc_nd", 10)) < 1:
+                raise ValueError("odc_nd must be at least 1")
+        if algo in (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10) and self.rep != "adiabatic":
             raise ValueError("the selected C++ decoherence algorithm requires rep_tdse=1")
         if times == 0 and _param(self.params, "decoherence_rates", None) is None:
             raise ValueError("decoherence_times_type=0 requires decoherence_rates")

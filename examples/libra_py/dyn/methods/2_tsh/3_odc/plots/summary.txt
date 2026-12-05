@@ -1,0 +1,21 @@
+Tully 1: RMS deviation from exact (k = 8 to 28)
+  ODC   T lower 0.037  T upper 0.035  R lower 0.007  R upper 0.015
+Tully 3: RMS deviation from exact (k = 8 to 30)
+  FSSH  T lower 0.055  T upper 0.038  R lower 0.135  R upper 0.151
+  ID-A  T lower 0.059  T upper 0.040  R lower 0.043  R upper 0.058
+  SDM   T lower 0.058  T upper 0.043  R lower 0.024  R upper 0.046
+  ODC   T lower 0.061  T upper 0.038  R lower 0.025  R upper 0.042
+Model II at 200 fs, FSSH: fraction on lower 0.400, electronic 0.452
+Model II at 200 fs, ODC: fraction on lower 0.360, electronic 0.369
+Model III, time-averaged error vs exact, Eq. 13, t_max = 120 fs: electronic p_upper | fraction on upper
+  fssh                 0.0866 | 0.0351   (at 160 fs: electronic 0.227, fraction 0.065)
+  odc_sigma0.01        0.1602 | 0.1597   (at 160 fs: electronic 0.245, fraction 0.245)
+  odc_sigma0.02        0.0603 | 0.0596   (at 160 fs: electronic 0.140, fraction 0.140)
+  odc_sigma0.05        0.0225 | 0.0224   (at 160 fs: electronic 0.110, fraction 0.110)
+  odc_sigma0.05_nd1    0.0702 | 0.0677   (at 160 fs: electronic 0.142, fraction 0.140)
+  odc_sigma0.05_nd50   0.0743 | 0.0755   (at 160 fs: electronic 0.121, fraction 0.120)
+  odc_sigma0.05_smin1e-09 0.0336 | 0.0347   (at 160 fs: electronic 0.103, fraction 0.100)
+  odc_sigma0.1         0.0357 | 0.0357   (at 160 fs: electronic 0.112, fraction 0.110)
+  odc_sigma0.5         0.0428 | 0.0455   (at 160 fs: electronic 0.107, fraction 0.110)
+  odc_sigma2           0.0426 | 0.0458   (at 160 fs: electronic 0.107, fraction 0.110)
+  sdm                  0.0363 | 0.0433   (at 160 fs: electronic 0.118, fraction 0.120)
